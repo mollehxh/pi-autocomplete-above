@@ -218,4 +218,34 @@ describe("fullscreen menu height above the prompt", () => {
       host.stop();
     }
   });
+
+  it("shows only the selected suggestion when one row is available and keeps navigation working", async () => {
+    const host = await createHost({
+      mode: "fullscreen",
+      rows: 5,
+      transcriptLines: 8,
+      commandCount: 20,
+      autocompleteMaxVisible: 20,
+    });
+    try {
+      const borders = host.promptBorders();
+      await openMenu(host);
+
+      expect(host.promptBorders()).toEqual(borders);
+      const selected = menuRowsAbovePrompt(host, 1)[0];
+      expect(selected.startsWith("→ ")).toBe(true);
+      expect(selected).toContain("help");
+      expect(selected).not.toContain("(1/20)");
+
+      for (let step = 0; step < 3; step++) {
+        host.send("\u001b[B");
+      }
+      await host.settle();
+      expect(host.promptBorders()).toEqual(borders);
+      expect(menuRowsAbovePrompt(host, 1)[0]).toMatch(/^→ .*compact/);
+      expect(host.screenRows()[borders.bottom + 1]).not.toContain("compact");
+    } finally {
+      host.stop();
+    }
+  });
 });

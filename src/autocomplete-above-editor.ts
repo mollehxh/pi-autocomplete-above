@@ -224,6 +224,10 @@ export class AutocompleteAboveEditor extends CustomEditor {
       // No renderer geometry means the host integration is unsupported; keep native fallback.
       return lines;
     }
+    // A temporary editor-slot dialog unmounts this editor while the native menu stays open, and
+    // the overlay that drew it was closed. Re-open on the first frame after the editor returns;
+    // a permanently replaced editor is never rendered again, so it cannot reopen from here.
+    if (placeAbove && !this.controller.isOpen()) this.controller.open();
     // Keep the menu out of the editor's in-flow layout whether it is overlaid or has no room.
     native.renderedAutocompleteHeight = 0;
     return lines.slice(0, editorHeight);

@@ -148,6 +148,7 @@ export class TestHost {
   overlays: PendingOverlay[] = [];
 
   private defaultEditor: CustomEditor;
+  private readonly editorSlotDialogs: Component[] = [];
   private autocompleteMaxVisible: number;
   private paddingX: number;
   private screen: HeadlessTerminal;
@@ -318,6 +319,33 @@ export class TestHost {
     });
   }
 
+  /**
+   * Mirrors `InteractiveMode.pushExtensionDialog`: the dialog takes the editor slot while the
+   * editor component itself stays alive but is no longer part of the rendered tree.
+   */
+  showEditorSlotDialog(component: Component): void {
+    this.editorSlotDialogs.push(component);
+    this.showTopEditorSlotDialog();
+  }
+
+  /** Mirrors `InteractiveMode.removeExtensionDialog`: restoring the editor slot re-renders it. */
+  dismissEditorSlotDialog(component: Component): void {
+    const index = this.editorSlotDialogs.indexOf(component);
+    if (index === -1) return;
+    this.editorSlotDialogs.splice(index, 1);
+    if (index === this.editorSlotDialogs.length) this.showTopEditorSlotDialog();
+  }
+
+  /** Mirrors `InteractiveMode.showTopExtensionDialog`. */
+  private showTopEditorSlotDialog(): void {
+    const top = this.editorSlotDialogs.at(-1);
+    const component = top ?? (this.editor as Component);
+    this.editorContainer.clear();
+    this.editorContainer.addChild(component);
+    this.tui.setFocus(component);
+    this.tui.requestRender();
+  }
+
   /** Mirrors `InteractiveMode.resetExtensionUI`: drop overlays and the custom editor. */
   resetExtensionUi(): void {
     for (const overlay of [...this.overlays].reverse()) {
@@ -341,6 +369,12 @@ export class TestHost {
     for (let index = 0; index < 6; index++) {
       await new Promise<void>((resolve) => setTimeout(resolve, 5));
     }
+    this.tui.renderNow();
+    await this.feedScreen();
+  }
+
+  /** Render and flush exactly one frame, to observe transition frames before they settle. */
+  async renderFrame(): Promise<void> {
     this.tui.renderNow();
     await this.feedScreen();
   }
