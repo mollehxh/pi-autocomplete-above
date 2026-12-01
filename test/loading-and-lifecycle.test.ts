@@ -83,6 +83,31 @@ describe("lifecycle", () => {
     }
   });
 
+  it("closes the overlay when the host replaces the editor", async () => {
+    const host = await createHost({ mode: "fullscreen" });
+    try {
+      await openMenu(host);
+      expect(overlayMenuRows(host, COMMAND_FIXTURES.length)[0]).toContain("help");
+
+      host.setEditorComponent(undefined);
+      host.editor.setText("new editor input");
+      await host.settle();
+
+      expect(host.screenText()).not.toContain("Show help");
+      expect(host.overlays).toHaveLength(0);
+      expect(host.screenText()).toContain("new editor input");
+
+      host.editor.setText("");
+      installExtension(host);
+      await host.settle();
+      await openMenu(host);
+      expect(host.overlays).toHaveLength(1);
+      expect(overlayMenuRows(host, COMMAND_FIXTURES.length)[0]).toContain("help");
+    } finally {
+      host.stop();
+    }
+  });
+
   it("keeps another extension's editor and native menu untouched", async () => {
     const host = await createHost({ withExtension: false });
     try {

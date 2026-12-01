@@ -36,9 +36,19 @@ interface FrameGeometry {
 
 /** One open autocomplete menu, rendered above the prompt instead of below it. */
 class AutocompleteMenuOverlay implements Component {
-  constructor(private readonly editor: AutocompleteAboveEditor) {}
+  constructor(
+    private readonly editor: AutocompleteAboveEditor,
+    private readonly controller: AutocompleteMenuOverlayController,
+  ) {}
 
   render(width: number): string[] {
+    // The host keeps an extension overlay until the interaction ends, but a replaced editor stops
+    // rendering, so nothing else would ever close this menu. This overlay is still rendered every
+    // frame and is the last place that can notice its editor is gone.
+    if (!this.editor.isMountedInRenderer()) {
+      this.controller.close();
+      return [];
+    }
     return this.editor.renderMenuLines(width);
   }
 
@@ -47,6 +57,13 @@ class AutocompleteMenuOverlay implements Component {
   }
 
   invalidate(): void {}
+}
+
+/** True while `target` is `root` or below it, matching the renderer's own notion of a mounted component. */
+function containsComponent(root: Component, target: Component): boolean {
+  if (root === target) return true;
+  const children = (root as { children?: Component[] }).children;
+  return Array.isArray(children) && children.some((child) => containsComponent(child, target));
 }
 
 /**
@@ -89,7 +106,7 @@ export class AutocompleteMenuOverlayController {
     const opened = this.ui.custom<undefined>(
       (_tui, _theme, _keybindings, done) => {
         this.done = done;
-        return new AutocompleteMenuOverlay(editor);
+        return new AutocompleteMenuOverlay(editor, this);
       },
       {
         overlay: true,
@@ -212,6 +229,11 @@ export class AutocompleteAboveEditor extends CustomEditor {
 
   isMenuOverlayVisible(): boolean {
     return this.frame?.fitsAbovePrompt === true;
+  }
+
+  /** False once the host replaced this editor, which leaves the overlay without a rendering owner. */
+  isMountedInRenderer(): boolean {
+    return this.tui.children.some((child) => containsComponent(child, this));
   }
 
   menuOverlayWidth(): number {
