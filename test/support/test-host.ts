@@ -331,6 +331,12 @@ export class TestHost {
     this.terminal.inputHandler?.(data);
   }
 
+  /** Resize both the renderer's terminal and the emulated screen so the viewport stays consistent. */
+  resize(columns: number, rows: number): void {
+    this.screen.resize(columns, rows);
+    this.terminal.resize(columns, rows);
+  }
+
   async settle(): Promise<void> {
     for (let index = 0; index < 6; index++) {
       await new Promise<void>((resolve) => setTimeout(resolve, 5));

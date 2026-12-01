@@ -107,3 +107,39 @@ export function measurePromptGeometry(
     width: terminalWidth,
   };
 }
+
+/** Visible item rows and total rendered rows for a menu constrained to the space above the prompt. */
+export interface FittedAutocompleteHeight {
+  /** Item rows the native list may show; zero means the menu cannot be placed above the prompt. */
+  maxVisible: number;
+  /** Rows the menu occupies, including the native scroll indicator when it fits. */
+  height: number;
+}
+
+/**
+ * Fit the native autocomplete menu into the rows above the prompt.
+ *
+ * `preferredMaxVisible` is the configured maximum and is never treated as the final value: space
+ * can shrink or grow between frames. The native list adds one scroll-indicator row whenever not
+ * all items fit, so that row is budgeted from `availableRows`. When only one row is available the
+ * selected item is shown without the indicator; with no rows the menu cannot be placed and callers
+ * must keep it out of the in-flow layout instead of moving it below the prompt.
+ */
+export function fitAutocompleteHeight(
+  preferredMaxVisible: number,
+  itemCount: number,
+  availableRows: number,
+): FittedAutocompleteHeight {
+  const total = Math.max(0, itemCount);
+  const available = Math.max(0, availableRows);
+  if (total === 0 || available === 0) return { maxVisible: 0, height: 0 };
+
+  const preferred = Math.max(1, preferredMaxVisible);
+  const preferredVisible = Math.min(preferred, total);
+  const preferredHeight = preferredVisible + (preferredVisible < total ? 1 : 0);
+  if (preferredHeight <= available) return { maxVisible: preferredVisible, height: preferredHeight };
+
+  if (available === 1) return { maxVisible: 1, height: 1 };
+  const maxVisible = Math.min(preferred, total, available - 1);
+  return { maxVisible, height: maxVisible + 1 };
+}

@@ -13,19 +13,27 @@ import type {
 } from "@earendil-works/pi-tui";
 import { visibleWidth } from "@earendil-works/pi-tui";
 
-import { measurePromptGeometry, type PromptGeometry } from "./prompt-geometry.ts";
+import { fitAutocompleteHeight, measurePromptGeometry, type PromptGeometry } from "./prompt-geometry.ts";
 
 type EditorFactory = NonNullable<Parameters<ExtensionContext["ui"]["setEditorComponent"]>[0]>;
 type EditorFactoryArguments = Parameters<EditorFactory>;
 type EditorKeybindings = EditorFactoryArguments[2];
 
 /**
- * Pi's `Editor` keeps these fields private in its type declarations but exposes them at runtime.
- * The overlay needs the live native `SelectList` to preserve selection, scrolling, and layout.
+ * Pi's `Editor` and `SelectList` keep these fields private in their type declarations but expose
+ * them at runtime. The overlay needs the live native `SelectList` to preserve selection, scrolling,
+ * and layout, and to constrain its visible height to the space above the prompt.
  */
 interface NativeEditorState {
   autocompleteList?: SelectList;
   renderedAutocompleteHeight: number;
+}
+
+/** Runtime view of the private `SelectList` fields the overlay constrains. */
+interface NativeSelectListState {
+  filteredItems: readonly unknown[];
+  maxVisible: number;
+  render(width: number): string[];
 }
 
 interface FrameGeometry {
@@ -188,18 +196,37 @@ export class AutocompleteAboveEditor extends CustomEditor {
   render(width: number): string[] {
     const lines = super.render(width);
     const native = this as unknown as NativeEditorState;
-    const menuHeight = native.renderedAutocompleteHeight;
-    const editorHeight = lines.length - menuHeight;
+    const nativeMenuHeight = native.renderedAutocompleteHeight;
+    const editorHeight = lines.length - nativeMenuHeight;
     const geometry = measurePromptGeometry(this.tui, this, editorHeight);
-    const fitsAbovePrompt =
-      menuHeight > 0 && geometry !== undefined && geometry.topRow >= menuHeight && this.controller.isOpen();
-    this.frame = { geometry, menuHeight, fitsAbovePrompt };
-    if (fitsAbovePrompt) {
-      native.renderedAutocompleteHeight = 0;
-      return lines.slice(0, editorHeight);
+    const list = native.autocompleteList as unknown as NativeSelectListState | undefined;
+    const menuOpen = this.isShowingAutocomplete() && list !== undefined;
+
+    if (!menuOpen) {
+      if (this.controller.isOpen()) this.controller.close();
+      this.frame = { geometry, menuHeight: 0, fitsAbovePrompt: false };
+      return lines;
     }
-    if (menuHeight === 0) this.controller.close();
-    return lines;
+
+    // The configured maximum is the preferred height; each frame recomputes the visible item
+    // count from the space above the prompt, so shrinking and growing both take effect.
+    const availableRows = geometry?.topRow ?? 0;
+    const fitted = fitAutocompleteHeight(
+      this.getAutocompleteMaxVisible(),
+      list.filteredItems.length,
+      availableRows,
+    );
+    const placeAbove = geometry !== undefined && fitted.maxVisible > 0;
+    if (placeAbove) list.maxVisible = fitted.maxVisible;
+    this.frame = { geometry, menuHeight: fitted.height, fitsAbovePrompt: placeAbove };
+
+    if (geometry === undefined) {
+      // No renderer geometry means the host integration is unsupported; keep native fallback.
+      return lines;
+    }
+    // Keep the menu out of the editor's in-flow layout whether it is overlaid or has no room.
+    native.renderedAutocompleteHeight = 0;
+    return lines.slice(0, editorHeight);
   }
 
   /** Rows the native menu would occupy, laid out exactly as the editor lays them out. */
@@ -209,7 +236,13 @@ export class AutocompleteAboveEditor extends CustomEditor {
     const paddingX = Math.min(this.getPaddingX(), Math.max(0, Math.floor((width - 1) / 2)));
     const contentWidth = Math.max(1, width - paddingX * 2);
     const padding = " ".repeat(paddingX);
-    return list.render(contentWidth).map((line) => {
+    const rendered = list.render(contentWidth);
+    const menuHeight = this.frame?.menuHeight;
+    if (menuHeight === 0) return [];
+    // The fitted height can be one row shorter than the native result only when the scroll
+    // indicator is dropped to keep the selected item visible in a single available row.
+    const visible = menuHeight === undefined ? rendered : rendered.slice(0, menuHeight);
+    return visible.map((line) => {
       const lineWidth = visibleWidth(line);
       return `${padding}${line}${" ".repeat(Math.max(0, contentWidth - lineWidth))}${padding}`;
     });
