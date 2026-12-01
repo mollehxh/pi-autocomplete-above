@@ -34,6 +34,11 @@ interface FrameGeometry {
   fitsAbovePrompt: boolean;
 }
 
+/** One open autocomplete menu interaction, from `open()` until the host reports its completion. */
+interface MenuInteraction {
+  done: ((result: undefined) => void) | undefined;
+}
+
 /** One open autocomplete menu, rendered above the prompt instead of below it. */
 class AutocompleteMenuOverlay implements Component {
   constructor(
@@ -72,7 +77,7 @@ function containsComponent(root: Component, target: Component): boolean {
  */
 export class AutocompleteMenuOverlayController {
   private editor: AutocompleteAboveEditor | undefined;
-  private done: ((result: undefined) => void) | undefined;
+  private interaction: MenuInteraction | undefined;
   private disposed = false;
 
   constructor(private readonly ui: ExtensionUIContext) {}
@@ -82,12 +87,16 @@ export class AutocompleteMenuOverlayController {
   }
 
   isOpen(): boolean {
-    return this.done !== undefined;
+    return this.interaction?.done !== undefined;
   }
 
   open(): void {
     const editor = this.editor;
-    if (this.disposed || this.done || !editor) return;
+    if (this.disposed || this.interaction || !editor) return;
+    // Completion is async, so it has to be scoped to this interaction: a resolved promise from an
+    // earlier menu must never clear the `done` callback of the menu that replaced it.
+    const interaction: MenuInteraction = { done: undefined };
+    this.interaction = interaction;
     // Getters keep placement dynamic: Pi resolves `overlayOptions` once per overlay and reads
     // these properties on every frame while the menu stays open.
     const overlayOptions: OverlayOptions = {
@@ -105,33 +114,30 @@ export class AutocompleteMenuOverlayController {
     };
     const opened = this.ui.custom<undefined>(
       (_tui, _theme, _keybindings, done) => {
-        this.done = done;
+        interaction.done = done;
         return new AutocompleteMenuOverlay(editor, this);
       },
       {
         overlay: true,
         overlayOptions,
         onHandle: (handle: OverlayHandle) => {
-          if (!this.done) handle.hide();
+          if (!interaction.done) handle.hide();
         },
       },
     );
-    void opened.then(
-      (result) => {
-        if (this.done) this.done = undefined;
-        return result;
-      },
-      () => {
-        this.done = undefined;
-      },
-    );
+    const release = (): void => {
+      if (this.interaction === interaction) this.interaction = undefined;
+    };
+    void opened.then(release, release);
   }
 
   close(): void {
-    const done = this.done;
-    if (!done) return;
-    this.done = undefined;
-    done(undefined);
+    const interaction = this.interaction;
+    if (!interaction) return;
+    this.interaction = undefined;
+    const done = interaction.done;
+    interaction.done = undefined;
+    done?.(undefined);
   }
 
   dispose(): void {
