@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -17,15 +17,38 @@ interface PackedPackage {
   files: string[];
 }
 
+/**
+ * npm exports its configuration to lifecycle scripts, so an outer `--dry-run`
+ * would otherwise reach this nested pack and leave no archive to unpack.
+ * npm reads these variables case-insensitively, so match every spelling.
+ */
+function packChildEnvironment(): NodeJS.ProcessEnv {
+  const environment = { ...process.env };
+  for (const key of Object.keys(environment)) {
+    if (key.toLowerCase() === "npm_config_dry_run") {
+      delete environment[key];
+    }
+  }
+  return environment;
+}
+
 /** Pack this repository exactly as npm would publish it, then unpack the archive. */
 function packRepository(): PackedPackage {
   const workDir = mkdtempSync(join(tmpdir(), "pi-autocomplete-above-pack-"));
   const npmCli = process.env.npm_execpath;
   const command = npmCli === undefined ? "npm" : process.execPath;
-  const args = [...(npmCli === undefined ? [] : [npmCli]), "pack", "--json", "--pack-destination", workDir];
+  const args = [
+    ...(npmCli === undefined ? [] : [npmCli]),
+    "pack",
+    "--json",
+    "--dry-run=false",
+    "--pack-destination",
+    workDir,
+  ];
   const packJson = execFileSync(command, args, {
     cwd: repositoryRoot,
     encoding: "utf8",
+    env: packChildEnvironment(),
     shell: npmCli === undefined,
   });
   const [packed] = JSON.parse(packJson) as [{ filename: string; files: { path: string }[] }];
@@ -45,6 +68,22 @@ describe("package artifact", () => {
       "src/extension.ts",
       "src/prompt-geometry.ts",
     ]);
+  });
+
+  it("packs a real archive when npm's dry-run configuration is inherited", () => {
+    const inherited = "npm_config_dry_run";
+    const previous = process.env[inherited];
+    process.env[inherited] = "true";
+    try {
+      const fromDryRun = packRepository();
+      expect(existsSync(join(fromDryRun.root, "package.json"))).toBe(true);
+    } finally {
+      if (previous === undefined) {
+        delete process.env[inherited];
+      } else {
+        process.env[inherited] = previous;
+      }
+    }
   });
 
   it("declares the host packages as peers and ships no runtime dependencies", () => {
