@@ -21,6 +21,20 @@ A task may start only when every blocker is closed. `ready-for-agent` indicates 
 
 Each implementer starts with fresh context in its own worktree based on the integration branch. Implementation agents use the operator-selected DeepSeek model; resolve the exact available provider/model identifier before launching. The coordinating session owns requirements, integration, and final verification.
 
+## Completion cycle
+
+An implementer report is a handoff, not completion. The coordinating session finishes each task in this order:
+
+1. Review the report and read the full diff against the issue's acceptance criteria. A report summary is not a review.
+2. Fix the findings, directly or with a follow-up task, and re-run the affected checks.
+3. Merge the latest integration branch tip into the task branch, then merge the task branch into the integration branch. Keep conflicts inside the issue's scope.
+4. Run the integration checks on the merged tip: `npm run check`, and `npm ci` first when dependencies or the lockfile changed. For user-visible behavior, also run `npm run preview` and record what was observed.
+5. Post an evidence comment on the issue: the commands run, their results, and every check not performed, such as live terminal verification, remote CI runs, or other platforms.
+6. Close the issue once the acceptance criteria are verified and the evidence comment exists.
+7. Start the next unblocked task: an open, specified task whose blockers are all closed. Re-check the blockers before assigning it.
+
+Pushing a branch, opening or merging a remote pull request, publishing a package, and changing repository visibility need operator authorization; local integration and issue bookkeeping do not.
+
 ## Authentication
 
 At setup, an invalid `GH_TOKEN` environment variable masked the valid `mollehxh` keyring login. If this persists, run `env -u GH_TOKEN -u GITHUB_TOKEN gh ...` for the individual command. Never print tokens or edit global authentication as a workaround.

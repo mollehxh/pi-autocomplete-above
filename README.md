@@ -65,12 +65,16 @@ A Pi update can change any of these. After a Pi upgrade, expect breakage or a si
 
 ```sh
 npm ci
-npm test
-npm run typecheck
+npm run check
+npm run preview
 npm pack --dry-run --json
 ```
 
-`npm test` drives the extension through Pi's real extension loader, editor, and TUI renderer, and also packs the repository and exercises the unpacked archive. Use Node.js 22.19.0 or newer; older Node versions report `EBADENGINE` for Pi's own dependencies during `npm ci`.
+`npm run check` is the gate for a change: it runs the typecheck, then the test suite. The suite drives the extension through Pi's real extension loader, editor, and TUI renderer, and also packs the repository and exercises the unpacked archive. `npm publish` runs the same check through `prepublishOnly`. GitHub Actions runs it on Windows and Linux with Node.js 22.19.0 on every push and pull request.
+
+`npm run preview` starts the project-local Pi from `node_modules` once, loading only this checkout's `src/extension.ts` with extension discovery, session persistence, and startup network access disabled. It uses your existing Pi settings and credentials, installs nothing, and changes no configuration; the run ends when you quit Pi. Pass CLI arguments after `--`, for example `npm run preview -- --help` for a non-interactive check of the flags.
+
+Use Node.js 22.19.0 or newer; older Node versions report `EBADENGINE` for Pi's own dependencies during `npm ci`.
 
 ## License
 
