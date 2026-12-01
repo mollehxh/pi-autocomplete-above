@@ -4,8 +4,13 @@
   "private": true,
   "type": "module",
   "description": "Pi extension that shows the native autocomplete menu above the prompt as an overlay",
+  "keywords": ["pi-package", "pi-extension", "autocomplete", "tui"],
+  "files": ["src", "README.md"],
   "pi": {
     "extensions": ["./src/extension.ts"]
+  },
+  "engines": {
+    "node": ">=22.19.0"
   },
   "scripts": {
     "test": "vitest --run",
