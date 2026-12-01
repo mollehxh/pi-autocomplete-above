@@ -6,21 +6,17 @@ The prompt and the transcript do not move when the menu opens, updates, scrolls,
 
 ## Status
 
-- Not published to npm yet, so install from a local checkout or unpacked package (see [Install](#install)). The manifest keeps `private: true` so an accidental `npm publish` fails until publication is authorized.
 - Verified only against Pi 1.6.0, in both TUI modes: fullscreen (the default) and `--tui-mode regular`. Other Pi versions are not claimed to work.
 - Requires Node.js 22.19.0 or newer, which is Pi 1.6.0's own requirement.
 - No runtime dependencies and no third-party editor package. `@earendil-works/pi-coding-agent` and `@earendil-works/pi-tui` are declared as peer dependencies because Pi supplies them to extensions.
-- The npm name `pi-autocomplete-above` was unclaimed in the public registry when this package was prepared on 2026-12-01. Publishing is a separate decision.
 
 ## Install
-
-Once the package is published on npm:
 
 ```sh
 pi install npm:pi-autocomplete-above
 ```
 
-Until then, point Pi at the package directory. Pi reads the `pi.extensions` entry from `package.json` and loads local packages from their path without copying them. A packed archive can be extracted and installed the same way.
+For local development, point Pi at the package directory. Pi reads the `pi.extensions` entry from `package.json` and loads local packages from their path without copying them. A packed archive can be extracted and installed the same way.
 
 ```sh
 pi install /absolute/path/to/pi-autocomplete-above
@@ -40,7 +36,7 @@ Add `-l` to `pi install` to write the package into the project's `.pi/settings.j
 pi remove /absolute/path/to/pi-autocomplete-above
 ```
 
-Use the same source you installed, or `pi remove npm:pi-autocomplete-above` after publication, and add `-l` for a project-scoped install. Restart Pi or run `/reload` to return to the default editor.
+Use the same source you installed, or `pi remove npm:pi-autocomplete-above` for an npm install, and add `-l` for a project-scoped install. Restart Pi or run `/reload` to return to the default editor.
 
 ## What changes on screen
 
@@ -78,4 +74,4 @@ npm pack --dry-run --json
 
 ## License
 
-[MIT](LICENSE). Copyright (c) 2026 mollehxh. The package has not been published to npm yet.
+[MIT](LICENSE). Copyright (c) 2026 mollehxh.
