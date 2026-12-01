@@ -36,8 +36,9 @@ function packRepository(): PackedPackage {
 const packed = packRepository();
 
 describe("package artifact", () => {
-  it("ships only the four runtime files and the package readme", () => {
+  it("ships only the runtime files, readme, and MIT license", () => {
     expect(packed.files).toEqual([
+      "LICENSE",
       "README.md",
       "package.json",
       "src/autocomplete-above-editor.ts",
@@ -51,7 +52,10 @@ describe("package artifact", () => {
       pi?: unknown;
       peerDependencies?: unknown;
       dependencies?: unknown;
+      license?: string;
     };
+    expect(manifest.license).toBe("MIT");
+    expect(readFileSync(join(packed.root, "LICENSE"), "utf8")).toContain("MIT License");
     expect(manifest.pi).toEqual({ extensions: ["./src/extension.ts"] });
     expect(manifest.peerDependencies).toEqual({
       "@earendil-works/pi-coding-agent": "*",

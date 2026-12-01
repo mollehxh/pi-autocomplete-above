@@ -78,4 +78,4 @@ npm pack --dry-run --json
 
 ## License
 
-No license has been chosen for this package yet, so no license is granted and it is not published. Do not redistribute it until a license is added.
+[MIT](LICENSE). Copyright (c) 2026 mollehxh. The package has not been published to npm yet.

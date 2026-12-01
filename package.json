@@ -2,6 +2,7 @@
   "name": "pi-autocomplete-above",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "description": "Pi extension that shows the native autocomplete menu above the prompt as an overlay",
   "keywords": ["pi-package", "pi-extension", "autocomplete", "tui"],
