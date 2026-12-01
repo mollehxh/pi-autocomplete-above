@@ -1,0 +1,230 @@
+import { CustomEditor } from "@earendil-works/pi-coding-agent";
+import type { ExtensionContext, ExtensionUIContext } from "@earendil-works/pi-coding-agent";
+import type {
+  AutocompleteProvider,
+  Component,
+  EditorTheme,
+  OverlayHandle,
+  OverlayOptions,
+  SelectList,
+  TUI,
+  TuiMouseEvent,
+  TuiMouseEventResult,
+} from "@earendil-works/pi-tui";
+import { visibleWidth } from "@earendil-works/pi-tui";
+
+import { measurePromptGeometry, type PromptGeometry } from "./prompt-geometry.ts";
+
+type EditorFactory = NonNullable<Parameters<ExtensionContext["ui"]["setEditorComponent"]>[0]>;
+type EditorFactoryArguments = Parameters<EditorFactory>;
+type EditorKeybindings = EditorFactoryArguments[2];
+
+/**
+ * Pi's `Editor` keeps these fields private in its type declarations but exposes them at runtime.
+ * The overlay needs the live native `SelectList` to preserve selection, scrolling, and layout.
+ */
+interface NativeEditorState {
+  autocompleteList?: SelectList;
+  renderedAutocompleteHeight: number;
+}
+
+interface FrameGeometry {
+  geometry: PromptGeometry | undefined;
+  menuHeight: number;
+  fitsAbovePrompt: boolean;
+}
+
+/** One open autocomplete menu, rendered above the prompt instead of below it. */
+class AutocompleteMenuOverlay implements Component {
+  constructor(private readonly editor: AutocompleteAboveEditor) {}
+
+  render(width: number): string[] {
+    return this.editor.renderMenuLines(width);
+  }
+
+  handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
+    return this.editor.handleMenuMouse(event);
+  }
+
+  invalidate(): void {}
+}
+
+/**
+ * Owns the overlay for one autocomplete menu interaction. The host keeps extension overlays
+ * registered until `done()`; opening one per interaction keeps mode switching and cleanup intact.
+ */
+export class AutocompleteMenuOverlayController {
+  private editor: AutocompleteAboveEditor | undefined;
+  private done: ((result: undefined) => void) | undefined;
+  private disposed = false;
+
+  constructor(private readonly ui: ExtensionUIContext) {}
+
+  attach(editor: AutocompleteAboveEditor): void {
+    this.editor = editor;
+  }
+
+  isOpen(): boolean {
+    return this.done !== undefined;
+  }
+
+  open(): void {
+    const editor = this.editor;
+    if (this.disposed || this.done || !editor) return;
+    // Getters keep placement dynamic: Pi resolves `overlayOptions` once per overlay and reads
+    // these properties on every frame while the menu stays open.
+    const overlayOptions: OverlayOptions = {
+      nonCapturing: true,
+      visible: () => editor.isMenuOverlayVisible(),
+      get width() {
+        return editor.menuOverlayWidth();
+      },
+      get row() {
+        return editor.menuOverlayRow();
+      },
+      get col() {
+        return editor.menuOverlayColumn();
+      },
+    };
+    const opened = this.ui.custom<undefined>(
+      (_tui, _theme, _keybindings, done) => {
+        this.done = done;
+        return new AutocompleteMenuOverlay(editor);
+      },
+      {
+        overlay: true,
+        overlayOptions,
+        onHandle: (handle: OverlayHandle) => {
+          if (!this.done) handle.hide();
+        },
+      },
+    );
+    void opened.then(
+      (result) => {
+        if (this.done) this.done = undefined;
+        return result;
+      },
+      () => {
+        this.done = undefined;
+      },
+    );
+  }
+
+  close(): void {
+    const done = this.done;
+    if (!done) return;
+    this.done = undefined;
+    done(undefined);
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.close();
+  }
+}
+
+export class AutocompleteAboveEditor extends CustomEditor {
+  private frame: FrameGeometry | undefined;
+
+  constructor(
+    tui: TUI,
+    theme: EditorTheme,
+    keybindings: EditorKeybindings,
+    private readonly controller: AutocompleteMenuOverlayController,
+  ) {
+    // Match Pi's default editor, which renders the working spinner in its top border.
+    super(tui, theme, keybindings as never, { embedWorkingStatus: true });
+    controller.attach(this);
+  }
+
+  /**
+   * Open the overlay as soon as the native provider produces a menu, before the editor applies
+   * the suggestions, so the first frame that shows the menu already places it above the prompt.
+   */
+  setAutocompleteProvider(provider: AutocompleteProvider): void {
+    const triggerCharacters = provider.triggerCharacters;
+    const wrapped: AutocompleteProvider = {
+      ...(triggerCharacters ? { triggerCharacters } : {}),
+      getSuggestions: async (lines, cursorLine, cursorCol, options) => {
+        const suggestions = await provider.getSuggestions(lines, cursorLine, cursorCol, options);
+        if (suggestions && suggestions.items.length > 0) this.controller.open();
+        return suggestions;
+      },
+      applyCompletion: (lines, cursorLine, cursorCol, item, prefix) =>
+        provider.applyCompletion(lines, cursorLine, cursorCol, item, prefix),
+      ...(provider.shouldTriggerFileCompletion
+        ? {
+            shouldTriggerFileCompletion: (lines: string[], cursorLine: number, cursorCol: number) =>
+              provider.shouldTriggerFileCompletion?.(lines, cursorLine, cursorCol) ?? true,
+          }
+        : {}),
+    };
+    super.setAutocompleteProvider(wrapped);
+  }
+
+  render(width: number): string[] {
+    const lines = super.render(width);
+    const native = this as unknown as NativeEditorState;
+    const menuHeight = native.renderedAutocompleteHeight;
+    const editorHeight = lines.length - menuHeight;
+    const geometry = measurePromptGeometry(this.tui, this, editorHeight);
+    const fitsAbovePrompt =
+      menuHeight > 0 && geometry !== undefined && geometry.topRow >= menuHeight && this.controller.isOpen();
+    this.frame = { geometry, menuHeight, fitsAbovePrompt };
+    if (fitsAbovePrompt) {
+      native.renderedAutocompleteHeight = 0;
+      return lines.slice(0, editorHeight);
+    }
+    if (menuHeight === 0) this.controller.close();
+    return lines;
+  }
+
+  /** Rows the native menu would occupy, laid out exactly as the editor lays them out. */
+  renderMenuLines(width: number): string[] {
+    const list = (this as unknown as NativeEditorState).autocompleteList;
+    if (!list || !this.isShowingAutocomplete()) return [];
+    const paddingX = Math.min(this.getPaddingX(), Math.max(0, Math.floor((width - 1) / 2)));
+    const contentWidth = Math.max(1, width - paddingX * 2);
+    const padding = " ".repeat(paddingX);
+    return list.render(contentWidth).map((line) => {
+      const lineWidth = visibleWidth(line);
+      return `${padding}${line}${" ".repeat(Math.max(0, contentWidth - lineWidth))}${padding}`;
+    });
+  }
+
+  /** Mouse events for the menu arrive through the overlay, not through the editor's hit test. */
+  handleMenuMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
+    const list = (this as unknown as NativeEditorState).autocompleteList;
+    if (!list) return undefined;
+    const paddingX = Math.min(this.getPaddingX(), Math.max(0, Math.floor((event.width - 1) / 2)));
+    const result = list.handleMouse?.({
+      ...event,
+      x: Math.max(0, event.x - paddingX),
+      width: Math.max(1, event.width - paddingX * 2),
+    });
+    if (!result) return undefined;
+    // The editor keeps keyboard focus; the menu only handles the pointer.
+    return {
+      handled: true,
+      ...(result.render === undefined ? {} : { render: result.render }),
+    };
+  }
+
+  isMenuOverlayVisible(): boolean {
+    return this.frame?.fitsAbovePrompt === true;
+  }
+
+  menuOverlayWidth(): number {
+    return this.frame?.geometry?.width ?? Math.max(1, this.tui.terminal.columns);
+  }
+
+  menuOverlayColumn(): number {
+    return this.frame?.geometry?.left ?? 0;
+  }
+
+  menuOverlayRow(): number {
+    const frame = this.frame;
+    if (!frame?.geometry) return 0;
+    return Math.max(0, frame.geometry.topRow - frame.menuHeight);
+  }
+}
