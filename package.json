@@ -22,7 +22,10 @@
   },
   "scripts": {
     "test": "vitest --run",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "check": "npm run typecheck && npm test",
+    "preview": "node ./node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js -ne -e ./src/extension.ts --no-session --offline",
+    "prepublishOnly": "npm run check"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*",
